@@ -1,0 +1,369 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<title>Robô Shooter FINAL ULTIMATE</title>
+
+<style>
+body { margin:0; overflow:hidden; background:black; font-family:Arial; }
+canvas { display:block; }
+
+#hud {
+  position:absolute;
+  top:10px;
+  left:10px;
+  color:white;
+  background:rgba(0,0,0,0.5);
+  padding:10px;
+  border-radius:10px;
+}
+
+.screen {
+  position:absolute;
+  width:100%;
+  height:100%;
+  display:flex;
+  justify-content:center;
+  align-items:center;
+  flex-direction:column;
+  background:black;
+  color:white;
+}
+</style>
+</head>
+
+<body>
+
+<div id="start" class="screen">
+  <h1>🤖 Robô Shooter FINAL</h1>
+  <button onclick="startGame()">Jogar</button>
+</div>
+
+<div id="over" class="screen" style="display:none;">
+  <h1>💀 Game Over</h1>
+  <p id="final"></p>
+  <button onclick="startGame()">Reiniciar</button>
+</div>
+
+<div id="hud">
+⭐ Score: <span id="score">0</span><br>
+👑 Boss: <span id="boss">Nenhum</span><br>
+🔫 Arma: <span id="weapon">normal</span>
+</div>
+
+<canvas id="c"></canvas>
+
+<script>
+const c=document.getElementById("c");
+const ctx=c.getContext("2d");
+c.width=innerWidth;
+c.height=innerHeight;
+
+// ================= STATE =================
+let player;
+let bullets=[], enemies=[], crates=[];
+let boss=null, bossBullets=[];
+
+let keys={}, mouse={x:0,y:0};
+
+let hp=10;
+let running=false;
+
+let weapon="normal";
+let shootCD=0;
+
+let score=0;
+let lastBoss=0;
+let lastCrateScore=0;
+
+// ================= HIT =================
+function hit(a,b){
+  if(!a||!b) return false;
+
+  const as = a.size ?? 10;
+  const bs = b.size ?? 10;
+
+  return a.x < b.x + bs &&
+         a.x + as > b.x &&
+         a.y < b.y + bs &&
+         a.y + as > b.y;
+}
+
+// ================= INPUT =================
+document.addEventListener("keydown",e=>keys[e.key.toLowerCase()]=true);
+document.addEventListener("keyup",e=>keys[e.key.toLowerCase()]=false);
+document.addEventListener("mousemove",e=>{mouse.x=e.clientX;mouse.y=e.clientY});
+document.addEventListener("click",shoot);
+
+// ================= START =================
+function startGame(){
+  player={x:100,y:100,size:40,speed:4};
+  bullets=[]; enemies=[]; crates=[]; boss=null; bossBullets=[];
+  hp=10; score=0; weapon="normal";
+  shootCD=0;
+  running=true;
+
+  lastBoss=0;
+  lastCrateScore=0;
+
+  document.getElementById("start").style.display="none";
+  document.getElementById("over").style.display="none";
+
+  loop();
+}
+
+// ================= SHOOT (ARMAS FIXADAS) =================
+function shoot(){
+  if(!running) return;
+
+  let dx=mouse.x-player.x;
+  let dy=mouse.y-player.y;
+  let l=Math.hypot(dx,dy);
+  let nx=dx/l, ny=dy/l;
+
+  // 🔫 NORMAL
+  if(weapon==="normal" && shootCD<=0){
+    bullets.push({x:player.x,y:player.y,vx:nx*10,vy:ny*10,size:6});
+    shootCD=10;
+  }
+
+  // 🔵 LASER
+  if(weapon==="laser" && shootCD<=0){
+    bullets.push({
+      x:player.x,
+      y:player.y,
+      vx:nx*20,
+      vy:ny*20,
+      size:8,
+      type:"laser"
+    });
+    shootCD=5;
+  }
+
+  // 🔫 SHOTGUN (3s = 180 frames)
+  if(weapon==="shotgun" && shootCD<=0){
+    for(let i=-2;i<=2;i++){
+      let spread=i*0.15;
+      bullets.push({
+        x:player.x,
+        y:player.y,
+        vx:(nx+spread)*10,
+        vy:(ny+spread)*10,
+        size:6
+      });
+    }
+    shootCD=180;
+  }
+
+  // 💣 BAZOOKA (5s = 300 frames)
+  if(weapon==="bazooka" && shootCD<=0){
+    bullets.push({
+      x:player.x,
+      y:player.y,
+      vx:nx*6,
+      vy:ny*6,
+      size:12,
+      explosive:true
+    });
+    shootCD=300;
+  }
+}
+
+// ================= BOSS =================
+function spawnBoss(){
+  boss={x:c.width/2,y:100,size:80,hp:30,cd:0,speed:1.5};
+}
+
+// ================= CRATE =================
+function spawnCrate(){
+  let r=Math.random();
+
+  crates.push({
+    x: Math.random()*(c.width-40),
+    y: Math.random()*(c.height-40),
+    size:22,
+    type: r<0.33?"shotgun":r<0.66?"laser":"bazooka",
+    spawnTime:Date.now()
+  });
+}
+
+// ================= UPDATE =================
+function update(){
+  if(!running) return;
+
+  shootCD--;
+
+  // movimento player
+  if(keys.w) player.y-=player.speed;
+  if(keys.s) player.y+=player.speed;
+  if(keys.a) player.x-=player.speed;
+  if(keys.d) player.x+=player.speed;
+
+  // boss spawn
+  if(score>=100 && !boss && Math.floor(score)%100===0 && lastBoss!==Math.floor(score)){
+    spawnBoss();
+    lastBoss=Math.floor(score);
+  }
+
+  // crate spawn (30 pontos)
+  if(Math.floor(score/30) > lastCrateScore){
+    spawnCrate();
+    lastCrateScore=Math.floor(score/30);
+  }
+
+  // enemies spawn
+  if(!boss && Math.random()<0.02){
+    enemies.push({x:Math.random()*c.width,y:-20,size:25,speed:2});
+  }
+
+  // enemies chase
+  enemies.forEach((e,i)=>{
+    let dx=player.x-e.x;
+    let dy=player.y-e.y;
+    let l=Math.hypot(dx,dy);
+
+    e.x+=dx/l*e.speed;
+    e.y+=dy/l*e.speed;
+
+    if(hit(player,e)) hp-=0.2;
+  });
+
+  // boss AI
+  if(boss){
+    let dx=player.x-boss.x;
+    let dy=player.y-boss.y;
+    let l=Math.hypot(dx,dy);
+
+    boss.x+=dx/l*boss.speed;
+    boss.y+=dy/l*boss.speed;
+
+    boss.cd--;
+    if(boss.cd<=0){
+      bossBullets.push({
+        x:boss.x,
+        y:boss.y,
+        vx:dx/l*5,
+        vy:dy/l*5,
+        size:10
+      });
+      boss.cd=40;
+    }
+
+    if(hit(player,boss)) hp-=0.5;
+  }
+
+  // bullets
+  for(let i=bullets.length-1;i>=0;i--){
+    let b=bullets[i];
+    b.x+=b.vx;
+    b.y+=b.vy;
+
+    if(boss && hit(b,boss)){
+      boss.hp--;
+      if(b.type!=="laser") bullets.splice(i,1);
+
+      if(boss.hp<=0){
+        boss=null;
+        score+=20;
+      }
+      continue;
+    }
+
+    for(let j=enemies.length-1;j>=0;j--){
+      if(hit(b,enemies[j])){
+        enemies.splice(j,1);
+        score+=1;
+
+        if(b.type!=="laser"){
+          bullets.splice(i,1);
+          break;
+        }
+      }
+    }
+  }
+
+  // boss bullets
+  bossBullets.forEach(b=>{
+    b.x+=b.vx;
+    b.y+=b.vy;
+
+    if(hit(b,player)) hp-=0.3;
+  });
+
+  // crates logic
+  crates.forEach((ca,i)=>{
+
+    if(Date.now()-ca.spawnTime>10000){
+      crates.splice(i,1);
+      return;
+    }
+
+    if(hit(player,ca)){
+      weapon=ca.type;
+      crates.splice(i,1);
+    }
+  });
+
+  if(hp<=0){
+    running=false;
+    document.getElementById("over").style.display="flex";
+    document.getElementById("final").innerText="Score: "+Math.floor(score);
+  }
+}
+
+// ================= DRAW =================
+function draw(){
+  ctx.fillStyle="black";
+  ctx.fillRect(0,0,c.width,c.height);
+
+  if(!player) return;
+
+  ctx.fillStyle="lime";
+  ctx.fillRect(player.x,player.y,player.size,player.size);
+
+  ctx.fillStyle="red";
+  enemies.forEach(e=>ctx.fillRect(e.x,e.y,e.size,e.size));
+
+  if(boss){
+    ctx.fillStyle="purple";
+    ctx.fillRect(boss.x,boss.y,boss.size,boss.size);
+  }
+
+  bullets.forEach(b=>{
+    if(b.type==="laser"){
+      ctx.strokeStyle="cyan";
+      ctx.beginPath();
+      ctx.moveTo(b.x,b.y);
+      ctx.lineTo(b.x+b.vx*2,b.y+b.vy*2);
+      ctx.stroke();
+    } else {
+      ctx.fillStyle="white";
+      ctx.fillRect(b.x,b.y,5,5);
+    }
+  });
+
+  ctx.fillStyle="orange";
+  bossBullets.forEach(b=>ctx.fillRect(b.x,b.y,6,6));
+
+  crates.forEach(ca=>{
+    ctx.fillStyle=ca.type==="shotgun"?"green":
+                  ca.type==="laser"?"blue":"orange";
+    ctx.fillRect(ca.x,ca.y,ca.size,ca.size);
+  });
+
+  document.getElementById("score").innerText=Math.floor(score);
+  document.getElementById("boss").innerText=boss?"ATIVO":"Nenhum";
+  document.getElementById("weapon").innerText=weapon;
+}
+
+// ================= LOOP =================
+function loop(){
+  if(!running) return;
+  update();
+  draw();
+  requestAnimationFrame(loop);
+}
+</script>
+
+</body>
+</html>
